@@ -11,9 +11,7 @@ import { structuredAgentSessionPaneKey } from '../../../../shared/agent-session/
 import { useStructuredChatLiveSession } from './session/structured/use-structured-chat-live-session'
 import { NativeChatStructuredPromptCard } from './prompts/NativeChatStructuredPromptCard'
 import { NativeChatComposer } from './composer/NativeChatComposer'
-import { NativeChatEmptyState } from './host-access/NativeChatEmptyState'
-import { NativeChatEmptyPane } from './host-access/NativeChatEmptyPane'
-import { NativeChatLoadingCue } from './host-access/NativeChatLoadingCue'
+import { NativeChatHistoryPlaceholder } from './host-access/NativeChatHistoryPlaceholder'
 import { NativeChatSubagentTranscripts } from './subagents/NativeChatSubagentTranscripts'
 import { NativeChatSubagentSheetLayer } from './subagents/NativeChatSubagentSheetLayer'
 import { useStructuredNativeChatSubagents } from './subagents/use-structured-native-chat-subagents'
@@ -272,19 +270,13 @@ export function NativeChatStructuredSession(props: Omit<NativeChatStructuredView
                   clearing={controller.contextClear.clearing && viewState.kind !== 'error'}
                   overlay={findBar}
                 >
-                  {viewState.kind === 'loading' || (viewState.kind === 'error' && !readFailure) ? (
-                    historyPhase !== 'unread' && <NativeChatLoadingCue />
-                  ) : viewState.kind === 'error' ? (
-                    <NativeChatEmptyState
-                      kind="error"
-                      retrying={!readFailure?.final}
-                      {...(readFailure?.named ? { headline: readFailure.text } : {})}
-                    />
-                  ) : viewState.kind === 'empty' ? (
-                    <NativeChatEmptyPane
-                      slot={install.slot}
-                      agent={props.agent}
-                      tabId={props.tabId}
+                  {viewState.kind !== 'ready' ? (
+                    <NativeChatHistoryPlaceholder
+                      kind={viewState.kind}
+                      readFailure={readFailure}
+                      cue={historyPhase !== 'unread'}
+                      pane={{ slot: install.slot, agent: props.agent, tabId: props.tabId }}
+                      chip={subagents.chip}
                     />
                   ) : (
                     <NativeChatRowActionsProvider pane={props} chat={submits.rows} forks={forks}>
@@ -325,8 +317,8 @@ export function NativeChatStructuredSession(props: Omit<NativeChatStructuredView
                                 structuredAttachments
                                 runtimeContext={imageRuntimeContext}
                                 deliveryNotices={deliveryNotices}
-                                {...{ turnBot, botHome: bot.kickoff }}
-                                timedRows={timedRows}
+                                {...{ turnBot, botHome: bot.kickoff, timedRows }}
+                                workerChip={subagents.chip}
                               />
                             )}
                           </NativeChatWorkerApprovalTimeline>
