@@ -5,6 +5,12 @@ type InFlight = { busy: boolean; spinner: boolean }
 
 const IDLE: InFlight = { busy: false, spinner: false }
 const states = new Map<string, InFlight>()
+// Bumped when an explicit (spinner) reload starts, so a silent check that overlapped it drops its result.
+const explicitEpochs = new Map<string, number>()
+
+export function explicitReloadEpoch(fileId: string): number {
+  return explicitEpochs.get(fileId) ?? 0
+}
 const subscribers = new Set<() => void>()
 
 /** Local reads finish before this, so they never flash a spinner. */
@@ -37,6 +43,9 @@ export async function runEditorReloadExclusive<T>(
     return null
   }
   set(fileId, { busy: true, spinner: false })
+  if (options.showSpinner) {
+    explicitEpochs.set(fileId, explicitReloadEpoch(fileId) + 1)
+  }
   let spinnerShownAt: number | null = null
   const spinnerTimer = options.showSpinner
     ? setTimeout(() => {

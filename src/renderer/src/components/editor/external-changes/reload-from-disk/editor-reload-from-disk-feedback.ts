@@ -3,11 +3,8 @@ import { translate } from '@/i18n/i18n'
 import { basename } from '@/lib/path'
 import { useAppStore } from '@/store/index'
 import type { FileContent } from '../../loading/editor-panel-content-types'
-import {
-  reloadEditorFileFromDisk,
-  type EditorReloadDeps,
-  type EditorReloadOutcome
-} from './editor-reload-from-disk'
+import { reloadEditorFileFromDisk } from './editor-reload-from-disk'
+import type { EditorReloadDeps, EditorReloadOutcome } from './editor-reload-tab-state'
 import { runEditorReloadExclusive } from './editor-reload-in-flight'
 
 const ERROR_TOAST_DURATION_MS = 8_000

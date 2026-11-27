@@ -11,7 +11,8 @@ const mocks = vi.hoisted(() => {
     notify: vi.fn(),
     markChanged: vi.fn(),
     selfWrite: vi.fn(),
-    marks: { count: 0 }
+    marks: { count: 0 },
+    framesFlushed: true
   }
 })
 
@@ -58,6 +59,10 @@ vi.mock('../../save/queue/editor-save-rebaseline', () => ({
     state.setExternalMutation(id, value)
 }))
 
+vi.mock('../../save/flush/editor-pending-flush', () => ({
+  flushEditorFrames: async () => mocks.framesFlushed
+}))
+
 const { reloadEditorFileFromDisk } = await import('./editor-reload-from-disk')
 
 const BASE = 'base text'
@@ -88,6 +93,7 @@ describe('reloadEditorFileFromDisk', () => {
     mocks.markChanged.mockReset()
     mocks.selfWrite.mockReset().mockReturnValue(null)
     mocks.state.setExternalMutation.mockReset()
+    mocks.framesFlushed = true
   })
 
   it('reports unchanged and reloads nothing when the disk matches the clean baseline', async () => {
@@ -297,6 +303,31 @@ describe('reloadEditorFileFromDisk', () => {
       return { content: 'agent write', isBinary: false }
     })
     expect(await reloadEditorFileFromDisk('/repo/a.md', shownText)).toEqual({ kind: 'skipped' })
+    expect(mocks.notify).not.toHaveBeenCalled()
+  })
+
+  it('replaces nothing while a custom editor frame keeps edits back', async () => {
+    open(tab())
+    mocks.framesFlushed = false
+    expect(await reloadEditorFileFromDisk('/repo/a.md', shownText)).toEqual({
+      kind: 'cannot-check-dirty'
+    })
+    expect(await reloadEditorFileFromDisk('/repo/a.md', shownText, { background: true })).toEqual({
+      kind: 'skipped'
+    })
+    expect(mocks.read).not.toHaveBeenCalled()
+    expect(mocks.notify).not.toHaveBeenCalled()
+  })
+
+  it('drops a silent read that a click overtook', async () => {
+    open(tab())
+    mocks.read.mockResolvedValue({ content: 'agent write', isBinary: false })
+    expect(
+      await reloadEditorFileFromDisk('/repo/a.md', shownText, {
+        background: true,
+        isSuperseded: () => true
+      })
+    ).toEqual({ kind: 'skipped' })
     expect(mocks.notify).not.toHaveBeenCalled()
   })
 

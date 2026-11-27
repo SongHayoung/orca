@@ -1,7 +1,7 @@
 import { RefreshCw } from 'lucide-react'
 import { translate } from '@/i18n/i18n'
 import type { AppState } from '@/store/types'
-import { isEditorReloadEligible } from '@/components/editor/external-changes/reload-from-disk/editor-reload-from-disk'
+import { isEditorReloadEligible } from '@/components/editor/external-changes/reload-from-disk/editor-reload-tab-state'
 import { requestEditorReloadFromDisk } from '@/components/editor/external-changes/reload-from-disk/useEditorPanelReloadFromDisk'
 import type { CmdJQuickAction } from './quick-actions'
 import type { CmdJQuickActionContext } from './quick-action-context'
