@@ -95,6 +95,8 @@ function showReloadFeedback(
   const description = relativePathOf(fileId)
   switch (outcome.kind) {
     case 'reloaded':
+      // A Retry that worked retires the error toast it came from.
+      toast.dismiss(id)
       options.announce?.(
         translate(
           'auto.components.editor.ExternalFileChangeBanner.5c02de9b31',
@@ -103,6 +105,7 @@ function showReloadFeedback(
       )
       return
     case 'deleted':
+      toast.dismiss(id)
       options.announce?.(translate('editor.reloadFromDisk.fileDeleted', 'File deleted on disk'))
       return
     case 'unchanged':

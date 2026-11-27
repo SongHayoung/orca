@@ -10,8 +10,9 @@ import {
 } from '../../loading/editor-panel-content-types'
 import { isEditorReloadEligible, reloadEditorFileFromDisk } from './editor-reload-from-disk'
 import { runEditorReloadFromDisk, type EditorReloadUi } from './editor-reload-from-disk-feedback'
-import { isEditorReloadInFlight } from './editor-reload-in-flight'
+import { isEditorReloadInFlight, runEditorReloadExclusive } from './editor-reload-in-flight'
 import { isLocalFileWatchPaused, useLocalFileWatchPaused } from './editor-watch-pause-store'
+import { runAfterEditorFramesFlush } from '../../save/flush/editor-pending-flush'
 
 export const ORCA_EDITOR_REQUEST_RELOAD_FROM_DISK_EVENT = 'orca:editor-request-reload-from-disk'
 
@@ -94,10 +95,13 @@ export function useEditorPanelReloadFromDisk({
       if (!activeFileId) {
         return
       }
-      void runEditorReloadFromDisk(activeFileId, () => fileContentsRef.current[activeFileId], {
-        retryFailedLoad: (file) => reloadContentRef.current(file, USER_RETRY),
-        announce: ui?.announce,
-        focusScope: ui?.focusScope
+      // A custom editor frame may still hold a debounced edit; let it reach the store before deciding.
+      runAfterEditorFramesFlush(useAppStore.getState(), [activeFileId], () => {
+        void runEditorReloadFromDisk(activeFileId, () => fileContentsRef.current[activeFileId], {
+          retryFailedLoad: (file) => reloadContentRef.current(file, USER_RETRY),
+          announce: ui?.announce,
+          focusScope: ui?.focusScope
+        })
       })
     },
     [activeFileId]
@@ -144,10 +148,18 @@ export function useEditorPanelReloadFromDisk({
           return
         }
         running = true
-        void reloadEditorFileFromDisk(activeFileId, fileContentsRef.current[activeFileId], {
-          background: true
-        }).finally(() => {
-          running = false
+        runAfterEditorFramesFlush(useAppStore.getState(), [activeFileId], () => {
+          // The same per-file guard as a click, so an older silent read can't land after a newer one.
+          void runEditorReloadExclusive(
+            activeFileId,
+            () =>
+              reloadEditorFileFromDisk(activeFileId, fileContentsRef.current[activeFileId], {
+                background: true
+              }),
+            { showSpinner: false }
+          ).finally(() => {
+            running = false
+          })
         })
       }, PAUSED_CHECK_DEBOUNCE_MS)
     }

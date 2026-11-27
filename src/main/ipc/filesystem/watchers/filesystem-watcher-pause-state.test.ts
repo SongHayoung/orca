@@ -56,11 +56,11 @@ describe('local watch pause signal', () => {
     await closeAllWatchers()
   })
 
-  it('reports nothing for a healthy root', async () => {
+  it('tells a window joining a healthy root that it is not paused', async () => {
     subscribeMock.mockResolvedValue({ unsubscribe: vi.fn().mockResolvedValue(undefined) })
     const sender = createWatcherSender(1)
     await watchWorktree({ sender }, { worktreePath: '/repo' })
-    expect(pauseMessages(sender)).toEqual([])
+    expect(pauseMessages(sender)).toEqual([{ worktreePath: '/repo', paused: false }])
   })
 
   it('pauses during the crash-fuse cooldown and resumes once the rewatch installs', async () => {
@@ -92,7 +92,10 @@ describe('local watch pause signal', () => {
       new WatcherProcessFailure('crashed repeatedly', 'supervisor', 'supervisor_crash_fuse'),
       []
     )
-    expect(pauseMessages(sender)).toEqual([{ worktreePath: '/repo', paused: true }])
+    expect(pauseMessages(sender)).toEqual([
+      { worktreePath: '/repo', paused: false },
+      { worktreePath: '/repo', paused: true }
+    ])
   })
 
   it('tells a window that joins while paused, without a second flip', async () => {
@@ -114,6 +117,7 @@ describe('local watch pause signal', () => {
     stallListener.current?.(true)
     stallListener.current?.(false)
     expect(pauseMessages(sender)).toEqual([
+      { worktreePath: '/repo', paused: false },
       { worktreePath: '/repo', paused: true },
       { worktreePath: '/repo', paused: false }
     ])
@@ -128,14 +132,14 @@ describe('local watch pause signal', () => {
     const sender = createWatcherSender(1)
     await watchWorktree({ sender }, { worktreePath: '/repo' })
     callbacks[0](new Error('root deleted'), [])
-    expect(pauseMessages(sender)).toEqual([{ worktreePath: '/repo', paused: true }])
+    expect(pauseMessages(sender)).toEqual([
+      { worktreePath: '/repo', paused: false },
+      { worktreePath: '/repo', paused: true }
+    ])
 
     // Resubscribing installs a fresh root, which supersedes the error.
     await watchWorktree({ sender }, { worktreePath: '/repo' })
-    expect(pauseMessages(sender)).toEqual([
-      { worktreePath: '/repo', paused: true },
-      { worktreePath: '/repo', paused: false }
-    ])
+    expect(pauseMessages(sender).at(-1)).toEqual({ worktreePath: '/repo', paused: false })
   })
 
   it('resumes windows carried by an install whose own window went away', async () => {

@@ -75,15 +75,16 @@ export function publishLocalWatchPause(rootKey: string, rootPath?: string): Set<
   return told
 }
 
-/** A (re)subscribing renderer, e.g. after a window reload, must learn a pause that started before it joined. */
+/** A (re)subscribing renderer, e.g. after a window reload, learns the root's current state. */
 export function sendLocalWatchPauseTo(
   rootKey: string,
   rootPath: string,
   sender: WebContents
 ): void {
   const told = publishLocalWatchPause(rootKey, rootPath)
-  if (lastPublished.get(rootKey)?.paused && !told.has(sender.id)) {
-    send(sender, { worktreePath: rootPath, paused: true })
+  // Send "resumed" too: this window may still hold a pause from a root it was dropped from.
+  if (!told.has(sender.id)) {
+    send(sender, { worktreePath: rootPath, paused: lastPublished.get(rootKey)?.paused ?? false })
   }
 }
 

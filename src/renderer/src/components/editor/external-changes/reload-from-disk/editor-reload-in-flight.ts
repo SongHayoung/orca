@@ -60,6 +60,14 @@ export async function runEditorReloadExclusive<T>(
   }
 }
 
+/** Component fixtures share one page; each starts with no reload running. */
+export function resetEditorReloadInFlight(): void {
+  states.clear()
+  for (const notify of subscribers) {
+    notify()
+  }
+}
+
 function subscribe(notify: () => void): () => void {
   subscribers.add(notify)
   return () => subscribers.delete(notify)

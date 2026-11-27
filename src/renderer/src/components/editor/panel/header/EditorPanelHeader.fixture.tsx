@@ -3,10 +3,14 @@ import { defineFixture } from '../../../../component-fixtures/component-fixture'
 import { makeRepo, makeWorktree } from '../../../worktree-jump/worktree-jump-palette-test-fixtures'
 import type { OpenFile } from '@/store/slices/editor/types/open-file'
 import {
+  __resetLocalWatchPauseStoreForTests,
   applyLocalWatchPausedPayload,
   noteLocalWatchRootHeld
 } from '../../external-changes/reload-from-disk/editor-watch-pause-store'
-import { runEditorReloadExclusive } from '../../external-changes/reload-from-disk/editor-reload-in-flight'
+import {
+  resetEditorReloadInFlight,
+  runEditorReloadExclusive
+} from '../../external-changes/reload-from-disk/editor-reload-in-flight'
 import { ExternalFileChangeBanner } from '../../external-changes/ExternalFileChangeBanner'
 import { EditorPanelHeader } from './EditorPanelHeader'
 
@@ -82,6 +86,12 @@ function Header({ dirty = false }: { dirty?: boolean }): React.JSX.Element {
   )
 }
 
+/** Fixtures share one page; each starts with no reload running and no paused roots. */
+function resetReloadState(): void {
+  resetEditorReloadInFlight()
+  __resetLocalWatchPauseStoreForTests()
+}
+
 function reloadButton(frame: HTMLElement): HTMLElement | null {
   return frame.querySelector<HTMLElement>('button[aria-label^="Reload from Disk"]')
 }
@@ -89,13 +99,19 @@ function reloadButton(frame: HTMLElement): HTMLElement | null {
 const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
 /** The always-on reload icon, left of the view-mode toggle, as in the common in-sync case. */
-export const inSync = defineFixture({ width: 900, store, render: () => <Header /> })
+export const inSync = defineFixture({
+  width: 900,
+  store,
+  setup: resetReloadState,
+  render: () => <Header />
+})
 
 /** Hover tooltip while main reports the folder's watcher paused. */
 export const pausedTooltip = defineFixture({
   width: 900,
   store,
   setup: () => {
+    resetReloadState()
     noteLocalWatchRootHeld(ROOT)
     applyLocalWatchPausedPayload({ worktreePath: ROOT, paused: true })
   },
@@ -117,6 +133,7 @@ export const reloading = defineFixture({
   width: 900,
   store,
   setup: () => {
+    resetReloadState()
     void runEditorReloadExclusive(file.id, () => new Promise(() => {}), { showSpinner: true })
   },
   render: () => <Header />,
@@ -126,12 +143,18 @@ export const reloading = defineFixture({
 })
 
 /** Narrow split: the path truncates and every Markdown icon keeps its place. */
-export const narrowPane = defineFixture({ width: 440, store, render: () => <Header /> })
+export const narrowPane = defineFixture({
+  width: 440,
+  store,
+  setup: resetReloadState,
+  render: () => <Header />
+})
 
 /** "…" menu: Reload from Disk in its own group after the file-location items. */
 export const menu = defineFixture({
   width: 900,
   store,
+  setup: resetReloadState,
   render: () => (
     <div className="pb-72">
       <Header />
@@ -147,6 +170,7 @@ export const menu = defineFixture({
 /** Unsaved edits + a different disk: the click raises the existing amber banner. */
 export const conflict = defineFixture({
   width: 900,
+  setup: resetReloadState,
   store: { ...store, openFiles: [{ ...file, isDirty: true, externalMutation: 'changed' }] },
   render: () => <Header dirty />
 })

@@ -144,7 +144,10 @@ async function readDisk(
 /** True when the tab still names the same file on the same host as when the read started. */
 function stillSameTab(before: OpenFile): OpenFile | null {
   const live = liveTab(useAppStore.getState(), before.id)
-  return live && isSameEditorFileOperationIdentity(before, live) ? live : null
+  // A tab that became deleted, renamed or re-owned during the read keeps that state.
+  return live && isSameEditorFileOperationIdentity(before, live) && isEditorReloadEligible(live)
+    ? live
+    : null
 }
 
 /**
