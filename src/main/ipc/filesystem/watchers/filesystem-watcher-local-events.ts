@@ -14,6 +14,7 @@ import { subscribeViaWatcherProcess } from '../watcher-process/parcel-watcher-pr
 import { normalizeWatcherEventPath } from './filesystem-watcher-paths'
 import { watcherLifecycleState } from './filesystem-watcher-lifecycle-state'
 import { isWatcherCrashFuseFailure } from '../watcher-process/parcel-watcher-process-failure'
+import { noteLocalWatchErrored } from './filesystem-watcher-pause-state'
 import {
   retainLocalWatcherPhysicalFailure,
   trackDetachedLocalUnsubscribe
@@ -270,6 +271,8 @@ export async function createLocalWatcher(
           // Why installed only: an error during subscribe rejects the install, which owns its retry.
           if (wasInstalled && isWatcherCrashFuseFailure(err)) {
             onCrashFuseFailure?.(root.listeners)
+          } else if (wasInstalled) {
+            noteLocalWatchErrored(rootKey, root.rootPath, root.listeners)
           }
           return
         }

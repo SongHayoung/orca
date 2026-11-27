@@ -7,12 +7,22 @@ import type {
 } from './parcel-watcher-process-subscription'
 import { RuntimeWatcherProcessPool } from './runtime-pool/runtime-watcher-process-pool'
 
-const sharedWatcherProcessSupervisor = new WatcherProcessSupervisor()
+let sharedDeliveryStallListener: ((stalled: boolean) => void) | null = null
+const sharedWatcherProcessSupervisor = new WatcherProcessSupervisor({
+  onDeliveryStallChange: (stalled) => sharedDeliveryStallListener?.(stalled)
+})
 // Healthy roots share a child; quarantine adds isolation only after faults to limit RSS.
 const runtimeWatcherProcessPool = new RuntimeWatcherProcessPool()
 
 export function createWatcherProcessSupervisor(): WatcherProcessSupervisor {
   return new WatcherProcessSupervisor()
+}
+
+/** Local worktree watchers share one child; its OS event stalls pause auto-reload for all of them. */
+export function setSharedWatcherDeliveryStallListener(
+  listener: ((stalled: boolean) => void) | null
+): void {
+  sharedDeliveryStallListener = listener
 }
 
 export function subscribeViaWatcherProcess(
