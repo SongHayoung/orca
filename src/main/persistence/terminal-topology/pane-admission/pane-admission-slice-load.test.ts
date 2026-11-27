@@ -6,6 +6,7 @@ import { LOCAL_EXECUTION_HOST_ID } from '../../../../shared/execution-host/execu
 import { loadWorkspaceLayoutWithoutReport } from '../../../../shared/workspace-layout/persistence/workspace-layout-load'
 import { nameBasedLoadContext } from '../../../../shared/workspace-layout/persistence/workspace-layout-minted-ids'
 import type { WorkspaceSessionState } from '../../../../shared/workspace-session/workspace-session-state-types'
+import type * as Crypto from 'node:crypto'
 import type * as SliceLoad from './pane-admission-slice-load'
 import {
   admitPaneToSession,
@@ -13,7 +14,13 @@ import {
   type TerminalPaneAdmission
 } from './terminal-pane-admission'
 
-const mode = vi.hoisted(() => ({ main: true, slice: true, sliced: 0 }))
+const mode = vi.hoisted(() => ({ main: true, slice: true, sliced: 0, minted: 0 }))
+
+// Both runs must mint the same ids for a new group to compare.
+vi.mock('node:crypto', async (importOriginal) => ({
+  ...(await importOriginal<typeof Crypto>()),
+  randomUUID: () => `00000000-0000-4000-8000-${String(++mode.minted).padStart(12, '0')}`
+}))
 
 vi.mock('../../../../shared/workspace-layout/layout-owner-switch', () => ({
   get ORCA_LAYOUT_OWNER_IS_MAIN() {
@@ -208,8 +215,10 @@ describe.each([
     mode.main = main
     const session = fleet()
     mode.slice = false
+    mode.minted = 0
     const whole = runOf(session)()
     mode.slice = true
+    mode.minted = 0
     mode.sliced = 0
     const sliced = runOf(session)()
 
