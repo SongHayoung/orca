@@ -73,6 +73,14 @@ export async function startWorker(
   startFollowUp?: WorkerFollowUp
 ): Promise<unknown> {
   const { runtime, orchestrationMutation, orchestrationCaller } = ctx
+  // Peers never send --on (they strip it); a crafted one would chain this Orca into legacy placement.
+  if (orchestrationCaller?.kind === 'peer' && startParams.on !== undefined) {
+    throw new OrchestrationError(
+      'forbidden',
+      "A paired Orca can't place a worker on another server through this one. No effects were applied.",
+      { effectsApplied: false }
+    )
+  }
   if (startParams.origin !== undefined && startParams.on) {
     throw new OrchestrationError(
       'invalid_argument',

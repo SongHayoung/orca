@@ -20,6 +20,10 @@ import {
 } from './session-recipient'
 import { reportFollowUpAction } from '../../../../orchestration/workers/reports/report-follow-up-action'
 import { formatReportFollowUpNext } from '../../../../../../shared/orchestration/mailbox/orchestration-report-follow-up'
+import {
+  legacyAttachmentRefusal,
+  type LegacyAttachmentRefusal
+} from './legacy-attachment-recipient-refusal'
 
 const ACTIVE_DISPATCH_STATUSES: readonly DispatchStatus[] = ['pending', 'dispatched']
 
@@ -230,6 +234,7 @@ export type BareRecipientResolution =
         | 'recipient_ambiguous'
         | 'recipient_run_mismatch'
         | SessionRecipientRefusal['code']
+        | LegacyAttachmentRefusal['code']
       message: string
       warning: SendRecipientWarning
     }
@@ -269,6 +274,13 @@ export function resolveBareOrchestrationRecipient(params: {
           ? db.runsBoundToPane(paneKey)
           : [],
     dispatches,
+    legacyAttachment: () => {
+      const refusal =
+        party.terminalHandle === null
+          ? undefined
+          : legacyAttachmentRefusal(db, party.terminalHandle, paneKey)
+      return refusal && refused(params.handle, refusal)
+    },
     ownerRunIds: () => db.getRunMailboxOwnerIdsForHandle(handle, params.legacyAdoptedMailboxOwner),
     fallback: () => {
       if (session) {
@@ -312,7 +324,10 @@ export function resolveBareOrchestrationRecipient(params: {
   return runBound ? { ok: true, ...runBound } : resolution
 }
 
-function refused(recipient: string, refusal: SessionRecipientRefusal): BareRecipientResolution {
+function refused(
+  recipient: string,
+  refusal: SessionRecipientRefusal | LegacyAttachmentRefusal
+): BareRecipientResolution {
   return {
     ok: false,
     code: refusal.code,
