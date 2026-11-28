@@ -21,6 +21,9 @@ export type AgentSessionMcpServer = {
   canSignIn: boolean
   canReconnect: boolean
   canToggle: boolean
+  /** An Orca server this running chat got that Orca has since removed or changed: the chat keeps
+   *  its launch copy until the next message restarts it. Absent from older hosts. */
+  orcaChange?: 'removed' | 'changed'
 }
 
 export type AgentSessionMcpOperation =

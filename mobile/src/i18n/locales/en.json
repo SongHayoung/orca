@@ -3851,7 +3851,9 @@
         "tools_one": "{{count}} tool",
         "tools_other": "{{count}} tools",
         "disabled": "Disabled",
-        "notStarted": "Not started"
+        "notStarted": "Not started",
+        "orcaRemoved": "Removed: restarts on next message",
+        "orcaChanged": "Changed: restarts on next message"
       },
       "title": "MCP servers",
       "notRunning": "MCP servers connect when you send your next message.",
@@ -3877,7 +3879,8 @@
         "failed": "{{count}} failed"
       },
       "pasteHint": "When the browser lands on a page that won't load, copy its address and paste it here.",
-      "manage": "Manage MCP servers"
+      "manage": "Manage MCP servers",
+      "stillFailing": "Still failing after reconnecting."
     },
     "selectionQuote": {
       "action": "Quote",
@@ -8531,6 +8534,7 @@
     "workspacesCount": "{{count}} workspaces",
     "workspacesAllButCount": "All but {{count}}",
     "headerMissing": "Fill in {{header}} to add this server.",
-    "servers": "Servers"
+    "servers": "Servers",
+    "unreadable": "Its saved sign-in or key doesn’t open on the computer. Sign in again."
   }
 }

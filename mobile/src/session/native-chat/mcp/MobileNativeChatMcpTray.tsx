@@ -29,7 +29,10 @@ export function MobileNativeChatMcpTray({
 }
 
 function McpTrayContent({ panel }: { panel: MobileStructuredMcpPanel }) {
-  const state = useAgentSessionMcpPanel(panel.request, openExternalLink, panel.refreshKey)
+  // Only a host whose MCP servers are on (it has their page) says a reconnect is still failing.
+  const state = useAgentSessionMcpPanel(panel.request, openExternalLink, panel.refreshKey, {
+    reconnectFeedback: panel.manage !== null
+  })
   const window = useWindowDimensions()
   const { allocationHeight } = useMobileNativeChatLowerGeometry()
   const visibleHeight = allocationHeight ? Math.min(window.height, allocationHeight) : window.height
