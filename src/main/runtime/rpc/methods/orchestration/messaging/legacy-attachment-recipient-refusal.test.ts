@@ -27,7 +27,11 @@ describe('mail to a terminal working another Orca Task', () => {
 
   function setup(): void {
     ;({ db, runtime, ctx } = harness.setup())
-    livePanes = { term_coord: harness.coordinatorPaneKey, [LEGACY]: LEGACY_PANE, [PLAIN]: PLAIN_PANE }
+    livePanes = {
+      term_coord: harness.coordinatorPaneKey,
+      [LEGACY]: LEGACY_PANE,
+      [PLAIN]: PLAIN_PANE
+    }
     vi.mocked(runtime.getTerminalPaneKey).mockImplementation((handle) => livePanes[handle] ?? null)
     vi.spyOn(runtime, 'notifyMessageArrived').mockImplementation(() => {})
   }
@@ -100,7 +104,9 @@ describe('mail to a terminal working another Orca Task', () => {
     const listed = (handles: string[]) =>
       vi
         .spyOn(runtime, 'listTerminals')
-        .mockResolvedValue({ terminals: handles.map((handle) => ({ handle, worktreeId: WORKTREE })) } as never)
+        .mockResolvedValue({
+          terminals: handles.map((handle) => ({ handle, worktreeId: WORKTREE }))
+        } as never)
 
     listed([LEGACY, PLAIN])
     const receipt = (await send(`@worktree:${WORKTREE}`)) as {
@@ -197,7 +203,7 @@ describe('mail to a terminal working another Orca Task', () => {
       const task = db.createTask({ spec: 'local work' })
       const dispatch = createRootDispatch(db, task.id, LEGACY, LEGACY_PANE)
       await expect(send(LEGACY)).resolves.toMatchObject({
-        message: { to: `dispatch:${dispatch.id}` }
+        message: { to_handle: `dispatch:${dispatch.id}` }
       })
     })
 
@@ -205,7 +211,7 @@ describe('mail to a terminal working another Orca Task', () => {
       setup()
       attachLegacy()
       db.settleRemoteAttachmentInRelayTransaction(DISPATCH, 'succeeded')
-      await expect(send(LEGACY)).resolves.toMatchObject({ message: { to: LEGACY } })
+      await expect(send(LEGACY)).resolves.toMatchObject({ message: { to_handle: LEGACY } })
       expect(mailTo(LEGACY)).toBe(1)
     })
   })

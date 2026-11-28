@@ -19,7 +19,10 @@ import {
 import { legacyWorkerDeliveryContract } from '../routing'
 import { exposeMessages } from './mailbox-message-receipt'
 import { recordReceiptBeforeNudge } from './mutation-replay-nudge'
-import { isLegacyAttachmentRefusal, legacyAttachmentError } from './legacy-attachment-recipient-refusal'
+import {
+  isLegacyAttachmentRefusal,
+  legacyAttachmentError
+} from './legacy-attachment-recipient-refusal'
 
 import type { SendParams } from './send-params'
 import type { OrchestrationPartyIdentity as OrchestrationCallerIdentity } from '../../../../../../shared/orchestration/mailbox/orchestration-party-identity'
