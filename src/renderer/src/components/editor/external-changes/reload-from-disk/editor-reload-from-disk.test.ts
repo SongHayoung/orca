@@ -319,6 +319,18 @@ describe('reloadEditorFileFromDisk', () => {
     expect(mocks.notify).not.toHaveBeenCalled()
   })
 
+  it('drops a silent read failure that a click overtook', async () => {
+    open(tab())
+    mocks.read.mockRejectedValue(new Error("ENOENT: no such file or directory, open '/repo/a.md'"))
+    expect(
+      await reloadEditorFileFromDisk('/repo/a.md', shownText, {
+        background: true,
+        isSuperseded: () => true
+      })
+    ).toEqual({ kind: 'skipped' })
+    expect(mocks.notify).not.toHaveBeenCalled()
+  })
+
   it('drops a silent read that a click overtook', async () => {
     open(tab())
     mocks.read.mockResolvedValue({ content: 'agent write', isBinary: false })

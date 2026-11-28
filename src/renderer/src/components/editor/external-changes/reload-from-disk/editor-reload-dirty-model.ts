@@ -60,6 +60,9 @@ export async function reconcileDirtyModel(
         return { kind: 'skipped' }
       }
     } catch (error) {
+      if (deps.isSuperseded?.()) {
+        return { kind: 'skipped' }
+      }
       return stillSameTab(shownTab) && stillSameTab(decider)
         ? { kind: 'read-failed', error }
         : { kind: 'skipped' }

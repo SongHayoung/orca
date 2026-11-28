@@ -42,6 +42,9 @@ export async function reloadEditorFileFromDisk(
   if (!framesFlushed.every(Boolean)) {
     return deps.background ? { kind: 'skipped' } : { kind: 'cannot-check-dirty' }
   }
+  if (deps.isSuperseded?.()) {
+    return { kind: 'skipped' }
+  }
   const flushed = stillSameTab(file)
   const liveDecider = flushed ? stillSameTab(decider) : null
   if (!flushed || !liveDecider) {
@@ -86,6 +89,10 @@ async function reconcileAfterFlush(
       return { kind: 'skipped' }
     }
   } catch (error) {
+    // A newer explicit reload owns the outcome, failures included.
+    if (deps.isSuperseded?.()) {
+      return { kind: 'skipped' }
+    }
     // A closed or re-owned tab (or a preview's source) turns any read error into old news.
     if (!stillSameTab(file) || !stillSameTab(decider)) {
       return { kind: 'skipped' }
