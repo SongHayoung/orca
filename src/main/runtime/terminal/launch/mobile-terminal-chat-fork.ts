@@ -39,7 +39,6 @@ export function buildMobileTerminalChatFork(args: {
     runtime.platform !== process.platform ||
     isWslUncPath(source.cwd ?? '') ||
     isWslUncPath(source.filePath) ||
-    runtime.pty.terminalWindowsWslDistro ||
     isWslShellName(runtime.pty.shellOverride)
   ) {
     throw new Error('chat_fork_runtime_incompatible')
