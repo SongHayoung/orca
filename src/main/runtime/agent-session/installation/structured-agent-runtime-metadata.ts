@@ -106,10 +106,8 @@ function acpMetadata(spec: AcpLaunchSpec): StructuredAgentRuntimeMetadata {
       : {}),
     // New chats and their model catalog prefer a compatible host program, which a chat's account
     // home then pins; reads such as Orca's own sign-in keep the agent's account.
-    resolveAccountHome: async (
-      { launchEnv, purpose, permissionMode },
-      { stateDirectory, hostLaunchEnvironment, hostSettings }
-    ) => {
+    resolveAccountHome: async ({ launchEnv, purpose, permissionMode }, services) => {
+      const { stateDirectory, hostLaunchEnvironment, hostSettings } = services
       // A host program without the chat's permission mode never takes it; `own` sets none.
       const host =
         spec.hostBackend &&

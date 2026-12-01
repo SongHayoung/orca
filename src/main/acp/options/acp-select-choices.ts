@@ -10,6 +10,42 @@ import { isAgentSessionInteractionMode } from '../../../shared/agent-session/opt
 
 type SelectOption = Extract<SessionConfigOption, { type: 'select' }>
 
+function isSelect(option: SessionConfigOption): option is SelectOption {
+  return option.type === 'select'
+}
+
+export function acpSelectById(
+  options: readonly SessionConfigOption[],
+  id: string | undefined
+): SelectOption | null {
+  const option = id ? options.find((entry) => entry.id === id) : undefined
+  return option && isSelect(option) ? option : null
+}
+
+export function acpSelectByCategory(
+  options: readonly SessionConfigOption[],
+  category: string
+): SelectOption | null {
+  const option = options.find(
+    (entry) => entry.category === category || (category === 'model' && entry.id === 'model')
+  )
+  return option && isSelect(option) ? option : null
+}
+
+export function acpReportedPermissionMode(
+  options: readonly SessionConfigOption[],
+  values: Readonly<Partial<Record<string, string>>> | undefined,
+  appliedMode: string | undefined
+): string | null {
+  if (!values) {
+    return appliedMode ?? null
+  }
+  const current = acpSelectByCategory(options, 'mode')?.currentValue
+  return current
+    ? (Object.entries(values).find(([, value]) => value === current)?.[0] ?? null)
+    : null
+}
+
 export function acpSelectChoices(option: SelectOption): SessionConfigSelectOption[] {
   const choices: SessionConfigSelectOption[] = []
   for (const entry of option.options) {

@@ -1,4 +1,11 @@
-import { acpEffortOption, acpSelectChoices, acpWithCurrentMode } from './acp-select-choices'
+import {
+  acpEffortOption,
+  acpReportedPermissionMode,
+  acpSelectByCategory,
+  acpSelectById,
+  acpSelectChoices,
+  acpWithCurrentMode
+} from './acp-select-choices'
 import {
   acpChatModel,
   acpModelMenuModels,
@@ -29,10 +36,6 @@ import type {
 
 type SelectOption = Extract<SessionConfigOption, { type: 'select' }>
 
-function isSelect(option: SessionConfigOption): option is SelectOption {
-  return option.type === 'select'
-}
-
 export class AcpStructuredOptions {
   constructor(readonly dialect: AcpDialect = {}) {}
 
@@ -45,6 +48,9 @@ export class AcpStructuredOptions {
   private isBuiltin: ReturnType<NonNullable<AcpDialect['builtinCommands']>> = () => false
   // Only new sessions resolve configured defaults; loaded sessions retain their saved choices.
   private resolvesConfig = false
+  private configuredOverride: {
+    value: AgentModelCatalogConfiguredChoice | null | undefined
+  } | null = null
   readonly picked = new Set<string>()
   readonly appliedInput = new Map<string, string>()
   readonly applied = new Map<string, string>()
@@ -102,9 +108,15 @@ export class AcpStructuredOptions {
     this.configOptions = response.configOptions ?? []
     this.models = response.models ?? null
     this.resolvesConfig = origin === 'new'
+    this.configuredOverride = null
     this.appliedInput.clear()
     this.unobservedCurrent.clear()
     this.selectorProof = null
+  }
+
+  /** Overrides `configuredDefault()` for agents whose defaults come from external config files. */
+  adoptConfiguredDefault(value: AgentModelCatalogConfiguredChoice | null | undefined): void {
+    this.configuredOverride = { value }
   }
 
   /** The session runs a model the launch line applied, so sends need not write it again. */
@@ -233,13 +245,11 @@ export class AcpStructuredOptions {
       .map((row) => acpSessionSlashCommand(row, this.dialect, this.isBuiltin(row, commands)))
   }
 
-  readCommands(): AgentSessionSlashCommand[] | undefined {
-    return this.commands
-  }
+  readCommands = (): AgentSessionSlashCommand[] | undefined => this.commands
 
   offersEffort(value: string): boolean {
     const option = this.effortOption()
-    return !!(
+    return Boolean(
       option &&
       (this.dialect.clampsUnlistedEffort ||
         acpSelectChoices(option).some((choice) => choice.value === value))
@@ -291,6 +301,14 @@ export class AcpStructuredOptions {
   /** Unpicked new-session default: null if unlisted, undefined if the session cannot establish it. */
   configuredDefault(): AgentModelCatalogConfiguredChoice | null | undefined {
     const { models, current } = this.read()
+    if (this.configuredOverride) {
+      const choice = this.configuredOverride.value
+      return this.picked.has('model') || !models.length
+        ? undefined
+        : choice && !models.some((model) => model.id === choice.modelId)
+          ? null
+          : choice
+    }
     return unpickedSessionConfiguredChoice({
       resolvesConfig: this.resolvesConfig,
       picked: this.picked,
@@ -318,13 +336,7 @@ export class AcpStructuredOptions {
   reportedPermissionMode(
     values: Readonly<Partial<Record<string, string>>> | undefined
   ): string | null {
-    if (!values) {
-      return this.applied.get('permissionMode') ?? null
-    }
-    const current = this.select('mode')?.currentValue
-    return current
-      ? (Object.entries(values).find(([, value]) => value === current)?.[0] ?? null)
-      : null
+    return acpReportedPermissionMode(this.configOptions, values, this.applied.get('permissionMode'))
   }
 
   // Match the mode category rather than assuming an agent's config ID.
@@ -342,15 +354,7 @@ export class AcpStructuredOptions {
 
   private effortOption = (): SelectOption | null => acpEffortOption(this.configOptions)
 
-  private idSelect(id: string | undefined): SelectOption | null {
-    const option = id ? this.configOptions.find((entry) => entry.id === id) : undefined
-    return option && isSelect(option) ? option : null
-  }
+  private idSelect = (id: string | undefined) => acpSelectById(this.configOptions, id)
 
-  private select(category: string): SelectOption | null {
-    const option = this.configOptions.find(
-      (entry) => entry.category === category || (category === 'model' && entry.id === 'model')
-    )
-    return option && isSelect(option) ? option : null
-  }
+  private select = (category: string) => acpSelectByCategory(this.configOptions, category)
 }

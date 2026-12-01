@@ -20,6 +20,10 @@ const login = vi.hoisted(() => {
   } = { shared: true, env: Promise.resolve({ HOME: '/Users/shell-home' }) }
   return state
 })
+vi.mock('../../../../acp/launch/acp-launch-command', async (original) => ({
+  ...(await original<object>()),
+  acpHostBackendInput: async () => null
+}))
 vi.mock('../../../agent-session/launch/structured-agent-launch-support', async (original) => ({
   ...(await original<object>()),
   resolveHostStructuredAgentLaunchEnvironment: () => login.env

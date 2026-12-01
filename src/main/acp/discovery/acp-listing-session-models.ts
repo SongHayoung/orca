@@ -4,6 +4,7 @@ import {
   assertStructuredAgentResolutionCurrent,
   type StructuredAgentResolutionOperation
 } from '../../native-chat/agent-launch/structured-agent-command-resolution'
+import type { AgentSessionAccountHome } from '../../../shared/agent-session/lifecycle/accounts/agent-session-account-home'
 import type { AgentSessionModelOption } from '../../../shared/agent-session/options/model-catalog/agent-session-model-option'
 import type { AcpSessionModelDiscovery } from './acp-model-discovery-policy'
 import type { AcpLaunchSpec } from '../launch/acp-launch-contract'
@@ -36,6 +37,33 @@ export type AcpModelCatalogSessionConnection = Omit<
   start(options: AcpSessionStartOptions): Promise<AcpSessionStarted>
   setConfigOption(configId: string, value: string): Promise<SetSessionConfigOptionResponse>
   deleteSession(sessionId: string): Promise<unknown>
+}
+
+export function acpSessionListingCallbacks(publish: AgentModelCatalogProgress | undefined) {
+  const onPublish = publish
+    ? (res: { models: AgentSessionModelOption[]; attemptedModels: string[] }) =>
+        publish(
+          {
+            ...res,
+            models: [...res.models],
+            attemptedModels: [...res.attemptedModels],
+            origin: 'probe',
+            complete: false
+          },
+          true
+        )
+    : undefined
+  const deferred =
+    publish?.defer && publish.demanded
+      ? {
+          defer: (
+            read: () => { models: AgentSessionModelOption[]; attemptedModels: string[] },
+            known: (model: string) => boolean
+          ) => publish.defer?.(() => ({ ...read(), origin: 'probe', complete: false }), known),
+          demanded: publish.demanded
+        }
+      : undefined
+  return { onPublish, deferred }
 }
 
 // OpenCode can answer -32603 while its providers are still opening; a later attempt lists them.
@@ -77,11 +105,16 @@ export async function readSessionModels(
     demanded: NonNullable<AgentModelCatalogProgress['demanded']>
   },
   onSessionStarted?: (sessionId: string) => void,
-  authContext?: {
+  sessionContext?: {
     env: Readonly<Record<string, string>>
     antigravityChatAuth?: AntigravityChatAuthConfig
+    accountHome?: AgentSessionAccountHome
   }
-): Promise<{ models: AgentSessionModelOption[]; attemptedModels: string[] }> {
+): Promise<{
+  models: AgentSessionModelOption[]
+  attemptedModels: string[]
+  configured?: { model: string; effort?: string }
+}> {
   const initialized = await connection.initialize()
   assertStructuredAgentResolutionCurrent(operation)
   observeAcpForkSupport(spec.agent, initialized)
@@ -89,8 +122,13 @@ export async function readSessionModels(
   if (!deletes && !listing.sessionFolderArgs && !listing.discardSession) {
     throw new Error(`${spec.agent} cannot delete a session, so it lists its models only in chats`)
   }
-  const auth = authContext
-    ? acpSessionAuthOptions(spec, initialized, authContext.env, authContext.antigravityChatAuth)
+  const auth = sessionContext
+    ? acpSessionAuthOptions(
+        spec,
+        initialized,
+        sessionContext.env,
+        sessionContext.antigravityChatAuth
+      )
     : undefined
   const started = await startListingSession(connection, workspace, operation, auth)
   onSessionStarted?.(started.sessionId)
@@ -194,7 +232,16 @@ export async function readSessionModels(
       }
       stopped = true
     }
-    return { models, attemptedModels }
+    const configured =
+      sessionContext?.accountHome && spec.resolveConfiguredModel
+        ? ((await spec.resolveConfiguredModel({
+            accountHome: sessionContext.accountHome,
+            env: sessionContext.env,
+            availableModels: started.response.models?.availableModels ?? [],
+            models
+          })) ?? undefined)
+        : undefined
+    return { models, attemptedModels, ...(configured ? { configured } : {}) }
   } finally {
     if (!ready) {
       await cleanup()

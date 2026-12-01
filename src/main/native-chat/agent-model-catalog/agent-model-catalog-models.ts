@@ -95,9 +95,13 @@ export function mergedAgentModelCatalogModels(
 /** Only a fresh validated configured observation supplies declaration evidence. */
 export function configuredDeclarationModels(
   models: AgentSessionModelOption[],
-  choice: AgentModelCatalogConfiguredChoice | null | undefined
+  choice: AgentModelCatalogConfiguredChoice | null | undefined,
+  options?: { clearNullEffort?: boolean }
 ): AgentSessionModelOption[] {
-  if (typeof choice?.effort !== 'string') {
+  if (
+    !choice ||
+    (typeof choice.effort !== 'string' && !(options?.clearNullEffort && choice.effort === null))
+  ) {
     return models
   }
   let changed = false
@@ -110,7 +114,9 @@ export function configuredDeclarationModels(
       return row
     }
     const declaredDefaultEffort =
-      row.effortsKnown !== false && row.efforts.some((effort) => effort.value === choice.effort)
+      typeof choice.effort === 'string' &&
+      row.effortsKnown !== false &&
+      row.efforts.some((effort) => effort.value === choice.effort)
         ? choice.effort
         : null
     if (row.declaredDefaultEffort === declaredDefaultEffort) {

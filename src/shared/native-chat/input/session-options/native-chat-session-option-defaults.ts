@@ -22,7 +22,7 @@ import {
   decodeStructuredAgentSessionOptionValue,
   encodeStructuredAgentSessionOptionValue
 } from '../../../agent-session/options/selection/structured-agent-session-option-codec'
-import { ANTIGRAVITY_LEVEL_SUFFIX } from '../../../agent-session/options/catalog-providers/agent-session-option-catalog-antigravity'
+import { isAntigravityLeveledModelSelection } from '../../../agent-session/options/catalog-providers/agent-session-option-catalog-antigravity'
 import { confirmsListedEffortAtSend } from '../../../agent-session/options/model-catalog/agent-model-catalog-ownership'
 
 export function resolveNativeChatSessionOptionDefaults(
@@ -167,8 +167,8 @@ export function structuredLaunchModelSeedOptions(
   agent: AgentType,
   requested: Readonly<Record<string, string>> & { model: string }
 ): Record<string, string> {
-  // A leveled Antigravity id names its effort, so saved or default effort must not override it (#45701).
-  if (agent === 'antigravity' && ANTIGRAVITY_LEVEL_SUFFIX.test(requested.model)) {
+  // A leveled Antigravity model names its effort, so saved or default effort must not override it (#45701).
+  if (agent === 'antigravity' && isAntigravityLeveledModelSelection(requested.model)) {
     return { ...requested }
   }
   const remembered = narrowStructuredLaunchSeedOptions(

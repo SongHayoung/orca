@@ -4,6 +4,7 @@ import type { StructuredAgentSessionHostDeps } from '../../../native-chat/agent-
 import type { AgentSessionAccountKind } from '../../../../shared/agent-session/failures/agent-session-availability'
 import type { StructuredAgentSessionTransportOverrides } from './structured-agent-session-transport-overrides'
 import type { AgentSessionRecord } from '../../../../shared/agent-session/lifecycle/agent-session-record'
+import type { AcpWorkspaceTrustContext } from '../../../acp/launch/acp-launch-contract'
 import type { AgentSessionAccountHome } from '../../../../shared/agent-session/lifecycle/accounts/agent-session-account-home'
 import type { StructuredAttentionMobileDelivery } from '../lifecycle/structured-agent-session-mobile-attention'
 import type {
@@ -147,6 +148,10 @@ export type StructuredAgentSessionRuntimeDeps = StructuredAgentSessionTransportO
     record: AgentSessionRecord,
     launchDirectory: string
   ) => Promise<AgentSessionAccountHome | null>
+  /** Workspace pre-trust settings and per-repo opt-out for a session launch; absent skips pre-trust. */
+  resolveWorkspaceTrustContext?: (
+    record: AgentSessionRecord
+  ) => Promise<AcpWorkspaceTrustContext | null> | AcpWorkspaceTrustContext | null
 } & Pick<
     StructuredAgentSessionHostDeps,
     'onRequestFailure' | 'onIdleProviderDeath' | 'onUserClosedProvider' | 'statusSink'

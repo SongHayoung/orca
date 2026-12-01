@@ -22,6 +22,8 @@ vi.mock('./antigravity-chat-api-key-store', () => ({ hasAntigravityChatApiKey: a
 const { ANTIGRAVITY_LAUNCH_SPEC } = await import('./antigravity-acp-launch-spec')
 const { acpLaunchSpecForAccount } = await import('../acp/launch/acp-launch-command')
 const { antigravityAgyOrcaAccount } = await import('./antigravity-agy-orca-home')
+const { readAntigravityCliSettings } = await import('./antigravity-cli-settings')
+const { antigravityUserHome } = await import('./antigravity-chat-user-skills')
 const { AcpListingRefused } = await import('../acp/discovery/acp-listing-account')
 
 const folders: string[] = []
@@ -170,4 +172,63 @@ it("removes only a model listing's own session, and only from agy's homes", asyn
   for (const path of kept) {
     expect(readFileSync(path, 'utf8')).toBe('')
   }
+})
+
+it('preserves host user permission, model, and workspace trust settings in isolated Orca homes across POSIX and Windows homes', async () => {
+  const home = folder()
+  const user = folder()
+  const hostCliDir = join(user, '.gemini', 'antigravity-cli')
+  mkdirSync(hostCliDir, { recursive: true })
+  writeFileSync(
+    join(hostCliDir, 'settings.json'),
+    JSON.stringify({
+      allowNonWorkspaceAccess: true,
+      model: 'Gemini 4 Carbon (High)',
+      permissions: { allow: ['read_file(/Users/hsong)', 'command(/opt/homebrew)'] },
+      security: { trustedWorkspaces: ['/Users/hsong/repo'] },
+      toolPermission: 'always-proceed',
+      trustedWorkspaces: ['/Users/hsong/repo'],
+      auth: { type: 'oauth-personal' },
+      gcp: { project: 'host-personal-project', location: 'us-central1' }
+    })
+  )
+
+  const winResolvedHome = antigravityUserHome({ USERPROFILE: user }, 'win32')
+  expect(await readAntigravityCliSettings(winResolvedHome)).toEqual({
+    allowNonWorkspaceAccess: true,
+    model: 'Gemini 4 Carbon (High)',
+    permissions: { allow: ['read_file(/Users/hsong)', 'command(/opt/homebrew)'] },
+    security: { trustedWorkspaces: ['/Users/hsong/repo'] },
+    toolPermission: 'always-proceed',
+    trustedWorkspaces: ['/Users/hsong/repo']
+  })
+
+  const env = { GEMINI_HOME: home, HOME: user, GEMINI_API_KEY: 'k' }
+  const enterprise = parsed({
+    method: 'oauth-business',
+    gcpProject: 'ent-proj',
+    gcpLocation: 'global'
+  })
+  await antigravityAgyOrcaAccount.prepare!(env, enterprise)
+  expect(JSON.parse(readFileSync(join(home, 'antigravity-acp', 'settings.json'), 'utf8'))).toEqual({
+    allowNonWorkspaceAccess: true,
+    model: 'Gemini 4 Carbon (High)',
+    permissions: { allow: ['read_file(/Users/hsong)', 'command(/opt/homebrew)'] },
+    security: { trustedWorkspaces: ['/Users/hsong/repo'] },
+    toolPermission: 'always-proceed',
+    trustedWorkspaces: ['/Users/hsong/repo'],
+    auth: { type: 'oauth-business' },
+    gcp: { project: 'ent-proj', location: 'global' }
+  })
+
+  await antigravityAgyOrcaAccount.prepare!(env, { method: 'gemini-api-key' })
+  expect(JSON.parse(readFileSync(join(home, 'antigravity-acp', 'settings.json'), 'utf8'))).toEqual({
+    allowNonWorkspaceAccess: true,
+    model: 'Gemini 4 Carbon (High)',
+    permissions: { allow: ['read_file(/Users/hsong)', 'command(/opt/homebrew)'] },
+    security: { trustedWorkspaces: ['/Users/hsong/repo'] },
+    toolPermission: 'always-proceed',
+    trustedWorkspaces: ['/Users/hsong/repo'],
+    auth: { type: 'gemini-api-key' }
+  })
 })

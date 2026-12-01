@@ -176,12 +176,20 @@ function createAcpAdapter(
     const savedSession = savedProviderTurns(context)
     const definition = acpStructuredAgentDefinition(spec)
     const sources = structuredAgentLaunchSources(context)
-    const part = acpStructuredLaunchPart(spec, {
+    const partDeps = {
       savedSession,
       ...deps.acpLaunchCommand,
+      resolveLaunchArgs: () => deps.resolveLaunchArgs(spec.agent),
       dataDirectory: deps.stateDirectory,
       logger: deps.logger
+    }
+    const launchPart = acpStructuredLaunchPart(spec, {
+      ...partDeps,
+      ...(deps.resolveWorkspaceTrustContext
+        ? { resolveWorkspaceTrustContext: deps.resolveWorkspaceTrustContext }
+        : {})
     })
+    const readPart = acpStructuredLaunchPart(spec, { ...partDeps, forSpawn: false })
     return new AcpStructuredSessionAdapter({
       spec,
       textTaskLaunch: {
@@ -211,8 +219,8 @@ function createAcpAdapter(
             })
           }
         : {}),
-      resolveLaunch: composeStructuredLaunch(definition, sources, part),
-      readLaunch: composeStructuredLaunchRead(definition, sources, part),
+      resolveLaunch: composeStructuredLaunch(definition, sources, launchPart),
+      readLaunch: composeStructuredLaunchRead(definition, sources, readPart),
       dataDirectory: deps.stateDirectory,
       resolveLaunchArgs: () => deps.resolveLaunchArgs(spec.agent),
       connect:

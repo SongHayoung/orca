@@ -132,23 +132,41 @@ function withListedModel(
   options: AgentSessionExecutionOptions
 ): AgentSessionExecutionOptions & Partial<Pick<AcpListedChatModel, 'thinking'>> {
   const { model, ...rest } = options
-  const { chatModelIds, unlistedChatModel } = session.spec.dialect
+  const { chatModelIds, unlistedChatModel, listedSelection } = session.spec.dialect
   // A model this session already applied is listed.
-  if (!unlistedChatModel || !model || session.options.appliedInput.get('model') === model) {
+  if (
+    (!unlistedChatModel && !listedSelection) ||
+    !model ||
+    session.options.appliedInput.get('model') === model
+  ) {
     return options
   }
-  const listed = session.options.read().models.map((entry) => entry.id)
+  const liveModels = session.options.read().models
+  const listed = liveModels.map((entry) => entry.id)
   if (listed.includes(chatModelIds?.get(model) ?? model)) {
     return options
   }
-  const named = unlistedChatModel(model, listed)
-  return named
+  if (unlistedChatModel) {
+    const named = unlistedChatModel(model, listed)
+    return named
+      ? {
+          ...rest,
+          model: named.model,
+          thinking: named.thinking,
+          effort: rest.effort ?? named.effort,
+          fastMode: rest.fastMode ?? named.fastMode
+        }
+      : options
+  }
+  const folded = listedSelection?.(
+    { model, ...(rest.effort ? { effort: rest.effort } : {}) },
+    liveModels
+  )
+  return folded?.model
     ? {
         ...rest,
-        model: named.model,
-        thinking: named.thinking,
-        effort: rest.effort ?? named.effort,
-        fastMode: rest.fastMode ?? named.fastMode
+        model: folded.model,
+        ...(folded.effort ? { effort: folded.effort } : {})
       }
     : options
 }

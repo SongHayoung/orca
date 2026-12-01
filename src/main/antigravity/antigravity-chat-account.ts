@@ -10,7 +10,14 @@ import { RevisionedState } from '../runtime/events/revisioned-state'
 import { AcpLaunchGate } from '../acp/launch/acp-launch-gate'
 import { AGY_HOST_SELECTION } from './agy-account-selection'
 import { ANTIGRAVITY_ACP_HOME } from '../../shared/agent-session/lifecycle/provider-handles/antigravity-session-origin'
+import {
+  getAntigravityTrustLedgerPath,
+  readOrcaCreatedAntigravityTrustEntries
+} from '../agent-launch/trust/antigravity-workspace-trust-ownership'
+import { runExclusivelyForCodexTrustConfig } from '../codex/trust/toml/codex-trust-config-mutation-queue'
 import { resolveAgentPlatformProject } from './antigravity-agent-platform-project'
+import { antigravityUserHome } from './antigravity-chat-user-skills'
+import { readAntigravityCliSettings, readAntigravitySettingsFile } from './antigravity-cli-settings'
 
 export const ANTIGRAVITY_LAUNCH_GATE = new AcpLaunchGate('Antigravity', AGY_HOST_SELECTION.started)
 
@@ -54,33 +61,60 @@ export async function writeAntigravityChatSettings(
   home: string,
   auth: AntigravityChatAuthConfig,
   env: Readonly<Record<string, string>>,
-  assertCurrent?: () => void
+  assertCurrent?: () => void,
+  options?: { includeUserSettings?: boolean }
 ): Promise<void> {
   const path = join(home, ANTIGRAVITY_ACP_HOME, 'settings.json')
-  const projection = JSON.stringify({
-    auth: { type: auth.method },
-    ...(await gcpProjection(auth, env))
-  })
-  // Unchanged settings cost no durable write, so a listing or a start mostly writes nothing.
-  if ((await readFile(path, 'utf8').catch(() => null)) === projection) {
+  const gcp = await gcpProjection(auth, env)
+  const writeProjection = async (projection: string): Promise<void> => {
+    // Unchanged settings cost no durable write, so a listing or a start mostly writes nothing.
+    if ((await readFile(path, 'utf8').catch(() => null)) === projection) {
+      return
+    }
+    try {
+      await writeFileDurableIfCurrent(
+        durableWriteTempPath(path),
+        path,
+        projection,
+        () => {
+          assertCurrent?.()
+          return true
+        },
+        0o600
+      )
+    } catch (cause) {
+      assertCurrent?.()
+      throw new AntigravitySignInSentence(
+        'Antigravity account settings could not be prepared. Check that Orca can write its data folder and try again.',
+        { cause }
+      )
+    }
+  }
+  if (options?.includeUserSettings === false) {
+    await writeProjection(JSON.stringify({ auth: { type: auth.method }, ...gcp }))
     return
   }
-  try {
-    await writeFileDurableIfCurrent(
-      durableWriteTempPath(path),
-      path,
-      projection,
-      () => {
-        assertCurrent?.()
-        return true
-      },
-      0o600
+  await runExclusivelyForCodexTrustConfig(getAntigravityTrustLedgerPath(), async () => {
+    const [userSettings, existingSettings, ownedIsolatedEntries] = await Promise.all([
+      readAntigravityCliSettings(antigravityUserHome(env)),
+      readAntigravitySettingsFile(path),
+      readOrcaCreatedAntigravityTrustEntries(path)
+    ])
+    const preservedIsolatedTrust = (existingSettings?.trustedWorkspaces ?? []).filter((entry) =>
+      ownedIsolatedEntries.has(entry)
     )
-  } catch (cause) {
-    assertCurrent?.()
-    throw new AntigravitySignInSentence(
-      'Antigravity account settings could not be prepared. Check that Orca can write its data folder and try again.',
-      { cause }
+    const hasTrustedWorkspaces =
+      userSettings?.trustedWorkspaces !== undefined || preservedIsolatedTrust.length > 0
+    const trustedWorkspaces = hasTrustedWorkspaces
+      ? [...new Set([...(userSettings?.trustedWorkspaces ?? []), ...preservedIsolatedTrust])]
+      : undefined
+    await writeProjection(
+      JSON.stringify({
+        ...userSettings,
+        ...(trustedWorkspaces !== undefined ? { trustedWorkspaces } : {}),
+        auth: { type: auth.method },
+        ...gcp
+      })
     )
-  }
+  })
 }

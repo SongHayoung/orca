@@ -2,7 +2,12 @@ import {
   configuredDeclarationModels,
   mergedAgentModelCatalogModels
 } from './agent-model-catalog-models'
-import { configuredCatalogChoice } from './agent-model-catalog-configured-row'
+import {
+  configuredCatalogChoice,
+  configuredDefaultFacts,
+  discoveryConfiguredChoice,
+  successBaseCatalogModels
+} from './agent-model-catalog-configured-row'
 import { withSeenRows, type SeenAgentModelRows } from './agent-model-catalog-seen-rows'
 import * as modelCatalogOwnership from '../../../shared/agent-session/options/model-catalog/agent-model-catalog-ownership'
 import { fillUnknownModelEfforts } from '../../../shared/agent-session/options/model-catalog/agent-session-model-efforts'
@@ -72,20 +77,15 @@ export function unpickedSessionConfiguredChoice(session: {
 }): AgentModelCatalogConfiguredChoice | null | undefined {
   const { models, current } = session
   // Empty/signed-out listings cannot establish catalog membership.
-  if (
-    !session.resolvesConfig ||
-    session.picked?.has('model') ||
-    !current.model ||
-    models.length === 0
-  ) {
+  if (!session.resolvesConfig || session.picked?.has('model') || !current.model || !models.length) {
     return undefined
   }
   if (!models.some((model) => model.id === current.model)) {
     return null
   }
+  // Session effort picks do not establish configured defaults.
   return {
     modelId: current.model,
-    // Session effort picks do not establish configured defaults.
     ...(session.picked?.has('effort') ? {} : { effort: current.effort ?? null })
   }
 }
@@ -96,14 +96,13 @@ export function withLiveCatalogListing<
   options: T,
   configuredDefault?: AgentModelCatalogConfiguredChoice | null
 ): T & { catalogListing: AgentModelCatalogLiveListing } {
-  return {
-    ...options,
-    catalogListing: {
-      models: options.models,
-      ...(options.fastModeSupport ? { fastModeSupport: options.fastModeSupport } : {}),
-      ...(configuredDefault !== undefined ? { configuredDefault } : {})
-    }
+  const { models, fastModeSupport } = options
+  const catalogListing: AgentModelCatalogLiveListing = {
+    models,
+    ...(fastModeSupport ? { fastModeSupport } : {}),
+    ...(configuredDefault !== undefined ? { configuredDefault } : {})
   }
+  return { ...options, catalogListing }
 }
 
 export type AgentModelCatalogEntry = {
@@ -191,27 +190,29 @@ export function agentModelCatalogEntryWithSuccess(
       success.models,
       success.complete === true ? success.configured?.model : undefined
     )
+    const discoveredListing: AgentModelCatalogListing = {
+      models: configuredDeclarationModels(
+        success.models.map((row) => ({ ...row })),
+        choice ? { ...choice, effort: success.configured?.effort } : undefined
+      ),
+      origin: success.origin,
+      at,
+      complete: success.complete === true,
+      ...(success.fastModeSupport ? { fastModeSupport: success.fastModeSupport } : {})
+    }
+    const configuredDefault = choice
+      ? {
+          ...choice,
+          at,
+          ...(success.configured?.effort ? { effort: success.configured.effort } : {})
+        }
+      : null
     return agentModelCatalogEntry(
       identity.agent,
       identity.fingerprint,
-      {
-        models: configuredDeclarationModels(
-          success.models.map((row) => ({ ...row })),
-          choice ? { ...choice, effort: success.configured?.effort } : undefined
-        ),
-        origin: success.origin,
-        at,
-        complete: success.complete === true,
-        ...(success.fastModeSupport ? { fastModeSupport: success.fastModeSupport } : {})
-      },
+      discoveredListing,
       null,
-      choice
-        ? {
-            ...choice,
-            at,
-            ...(success.configured?.effort ? { effort: success.configured.effort } : {})
-          }
-        : null
+      configuredDefault
     )
   }
   // A later listing must not forget a menu a chat confirmed; probes stay model-specific-only.
@@ -224,50 +225,36 @@ export function agentModelCatalogEntryWithSuccess(
     return null
   }
   const { agent, fingerprint } = identity
+  const cfgChoice = discoveryConfiguredChoice(agent, source, models, success.configured)
   const listing: AgentModelCatalogListing = {
     models: configuredDeclarationModels(
-      models.map((model) => ({ ...model })),
-      agent === 'pi' && source === 'discovery' && success.configured?.model
-        ? { modelId: success.configured.model, effort: success.configured.effort }
-        : undefined
+      successBaseCatalogModels(identity, source, models, previous),
+      cfgChoice,
+      { clearNullEffort: agent === 'antigravity' }
     ),
     ...(success.fastModeSupport ? { fastModeSupport: success.fastModeSupport } : {}),
     origin: success.origin,
     at
   }
-  let configured = previous?.configured ?? null
-  if (agent === 'pi' && source === 'discovery') {
-    const { model, effort } = success.configured ?? {}
-    if (model) {
-      const facts = configuredDefaultFacts({ modelId: model, effort }, configured)
-      configured = facts && { ...facts, at }
-    }
-    return agentModelCatalogEntry(agent, fingerprint, listing, null, configured)
-  }
+  const prevCfg = previous?.configured ?? null
+  const nextFacts = cfgChoice ? configuredDefaultFacts(cfgChoice, prevCfg) : null
+  const configured =
+    (agent === 'pi' || agent === 'antigravity') && source === 'discovery'
+      ? cfgChoice
+        ? nextFacts && { ...nextFacts, at }
+        : agent === 'antigravity'
+          ? null
+          : prevCfg
+      : prevCfg
+  const liveSide =
+    agent === 'pi' && source === 'discovery'
+      ? null
+      : agent === 'antigravity' && source === 'discovery'
+        ? serializedAgentModelCatalogListing(previous?.live ?? null)
+        : (previous?.live ?? null)
   return source === 'discovery'
-    ? agentModelCatalogEntry(agent, fingerprint, listing, previous?.live ?? null, configured)
+    ? agentModelCatalogEntry(agent, fingerprint, listing, liveSide, configured)
     : agentModelCatalogEntry(agent, fingerprint, previous?.discovered ?? null, listing, configured)
-}
-
-/** Preserve effort for the same model when a session pick obscures its configured value. */
-function configuredDefaultFacts(
-  choice: AgentModelCatalogConfiguredChoice | null,
-  previous: AgentModelCatalogConfiguredDefault | null = null
-): Omit<AgentModelCatalogConfiguredDefault, 'at'> | null {
-  if (!choice) {
-    return null
-  }
-  const effort =
-    choice.effort === undefined
-      ? previous?.modelId === choice.modelId
-        ? previous.effort
-        : undefined
-      : (choice.effort ?? undefined)
-  return {
-    modelId: choice.modelId,
-    ...(choice.sameModelIds?.length ? { sameModelIds: [...choice.sameModelIds] } : {}),
-    ...(effort ? { effort } : {})
-  }
 }
 
 export function entryWithConfiguredDefault(
@@ -276,22 +263,35 @@ export function entryWithConfiguredDefault(
   at: number,
   source: AgentModelCatalogListing | null = entry.live
 ): AgentModelCatalogEntry | null {
-  if (modelCatalogOwnership.independentAgentModelCatalog(entry.agent)) {
+  const { agent, fingerprint, discovered, live } = entry
+  if (
+    modelCatalogOwnership.independentAgentModelCatalog(agent) ||
+    (agent === 'antigravity' && source && discovered && discovered.at > source.at)
+  ) {
     return null
   }
   const next = configuredDefaultFacts(choice, entry.configured)
-  const { agent, fingerprint, discovered, live } = entry
-  const models =
-    live && live === source ? configuredDeclarationModels(live.models, choice) : live?.models
   const samePolicy =
     JSON.stringify(next) === JSON.stringify(configuredDefaultFacts(entry.configured))
+  const nextDiscovered =
+    agent === 'antigravity' && !samePolicy
+      ? serializedAgentModelCatalogListing(discovered)
+      : discovered
+  const baseLive =
+    agent === 'antigravity' && !samePolicy ? serializedAgentModelCatalogListing(live) : live
+  const models =
+    baseLive && (live === source || agent === 'antigravity')
+      ? configuredDeclarationModels(baseLive.models, choice, {
+          clearNullEffort: agent === 'antigravity'
+        })
+      : live?.models
   if (samePolicy && models === live?.models) {
     return null
   }
   const rebuilt = agentModelCatalogEntry(
     agent,
     fingerprint,
-    discovered,
+    nextDiscovered,
     live && models && models !== live.models ? { ...live, models } : live,
     samePolicy ? entry.configured : next && { ...next, at }
   )
@@ -302,22 +302,21 @@ export function entryWithConfiguredDefault(
 export function serializedAgentModelCatalogListing(
   listing: AgentModelCatalogListing | null
 ): AgentModelCatalogListing | null {
-  return (
-    listing && {
-      ...listing,
-      models: listing.models.map(({ declaredDefaultEffort: _declaration, ...model }) => model)
-    }
-  )
+  if (!listing) {
+    return null
+  }
+  const models = listing.models.map(({ declaredDefaultEffort: _d, ...model }) => model)
+  return { ...listing, models }
 }
 
 /** Exclude clocks so unchanged catalog facts do not trigger disk writes. */
 export function agentModelCatalogListingKey(entry: AgentModelCatalogEntry): string {
-  const facts = (listing: AgentModelCatalogListing | null): unknown =>
-    listing && [
-      listing.origin,
-      serializedAgentModelCatalogListing(listing)?.models,
-      listing.fastModeSupport ?? null,
-      listing.complete ?? null
+  const facts = (l: AgentModelCatalogListing | null): unknown =>
+    l && [
+      l.origin,
+      serializedAgentModelCatalogListing(l)?.models,
+      l.fastModeSupport ?? null,
+      l.complete ?? null
     ]
   return JSON.stringify([
     facts(entry.discovered),

@@ -124,7 +124,9 @@ function orcaHomeAccount(folderName: string, role: 'chat' | 'naming' = 'chat'): 
         // agy reads the user's rules from its home, as from ~/.gemini.
         await copyAntigravityUserRules(home, user)
       }
-      await writeAntigravityChatSettings(home, auth, env, assertCurrent)
+      await writeAntigravityChatSettings(home, auth, env, assertCurrent, {
+        includeUserSettings: role === 'chat'
+      })
       // Google chats here use agy's login too, so they (and their listings) follow the selected
       // account like terminals; naming runs have their own home and leave agy's login alone.
       const login =

@@ -5,6 +5,7 @@ import type { AcpDialect } from '../acp-dialects/acp-dialect'
 import type { AcpAccountBinding } from './acp-account-binding'
 import type { TuiAgent } from '../../../shared/agent-launch/catalog/tui-agent'
 import type { AgentChatPermissionMode } from '../../../shared/agent-launch/permissions/agent-chat-permission-mode'
+import type { AgentWorkspaceTrustDecision } from '../../../shared/agent-launch/permissions/agent-workspace-trust-decision'
 import type { ManagedRuntime } from '../../node-runtime/managed-runtime-release'
 import type { AcpSkillRootsLoader } from './acp-skill-roots'
 import type { AcpInstructionsDelivery } from './acp-instructions'
@@ -17,11 +18,13 @@ import type { AcpSignInWatch } from '../process/acp-agent-connection'
 import type { AcpLaunchGate } from './acp-launch-gate'
 import type { PublishSharedToolProcessSessionEnv } from '../../runtime/agent-session/environment/shared-tool-process-session-env'
 import type { AgentSessionAccountHome } from '../../../shared/agent-session/lifecycle/accounts/agent-session-account-home'
+import type { AgentSessionModelOption } from '../../../shared/agent-session/options/model-catalog/agent-session-model-option'
 import type { AcpModelDiscovery } from '../discovery/acp-model-discovery-policy'
 import type {
   Implementation,
   InitializeResponse,
-  McpServer
+  McpServer,
+  ModelInfo
 } from '../generated/acp-protocol.generated'
 
 /** Where preparation left a login several saved accounts share (`AcpLaunchAccount`): `key` is the
@@ -54,6 +57,16 @@ export type AcpLaunchAccount = {
   ): void
 }
 
+export type AcpWorkspaceTrustContext = {
+  settings: Partial<Pick<GlobalSettings, 'agentWorkspaceTrustEnabled'>> | null | undefined
+  repoDecision: AgentWorkspaceTrustDecision | undefined
+}
+
+export type AcpAccountConfigInput = {
+  accountHome: AgentSessionAccountHome
+  env: Readonly<Record<string, string>>
+}
+
 export type AcpLaunchSpec = {
   agent: TuiAgent
   command: string
@@ -61,6 +74,27 @@ export type AcpLaunchSpec = {
   ignoreAgentCommandSetting?: true
   /** `model` is the chat's saved model, passed only to specs that launch with it. */
   args(input: { fullAccess: boolean; pluginDirs: readonly string[]; model?: string }): string[]
+  /** Filters user `agentDefaultArgs` down to flags compatible with this ACP server subcommand. */
+  userLaunchArgs?(tokens: readonly string[]): string[]
+  /** Whether `permissionMode === 'own'` launches with full-access flags per the agent's own config. */
+  ownPermissionGrantsFullAccess?(input: AcpAccountConfigInput): Promise<boolean>
+  /** Pre-trusts the launch workspace on spawns (fresh, forked, and reopened) when permitted. */
+  preTrustWorkspace?(
+    input: AcpWorkspaceTrustContext & {
+      workspacePath: string
+      accountHome: AgentSessionAccountHome
+      env: Readonly<Record<string, string | undefined>>
+    }
+  ): Promise<void>
+  /** Model-relevant config stamp whose changes invalidate cached model catalogs for `accountHome`. */
+  modelConfigStamp?(input: AcpAccountConfigInput): Promise<unknown>
+  /** Resolves the user's configured default model and effort against a session's model list. */
+  resolveConfiguredModel?(input: {
+    accountHome: AgentSessionAccountHome
+    env: Readonly<Record<string, string>>
+    availableModels: readonly ModelInfo[]
+    models: readonly AgentSessionModelOption[]
+  }): Promise<{ model: string; effort?: string } | null>
   /** The ACP model option cannot name every selection the CLI resolves, so the launch line carries it. */
   launchesWithModel?: true
   /** Applied after the account and user environment. */

@@ -1,12 +1,19 @@
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs'
+import { mkdir, readFile, stat } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { writeFileAtomically } from '../../filesystem/atomic-file-publication'
+import { durableWriteTempPath, writeFileDurable } from '../../filesystem/durable-file-write'
 import { grantCodexProjectTrustOffMain } from '../../codex/trust/project-trust/codex-project-trust-worker-client'
 import { runExclusivelyForCodexTrustConfig } from '../../codex/trust/toml/codex-trust-config-mutation-queue'
-import { canonicalizeAgentTrustPath as canonicalize } from './agent-trust-path-canonicalization'
+import {
+  canonicalizeAgentTrustPath as canonicalize,
+  canonicalizeAgentTrustPathAsync
+} from './agent-trust-path-canonicalization'
 import { recordOrcaCreatedAntigravityTrust } from './antigravity-workspace-trust-ownership'
 import type { TuiAgentConfig } from '../../../shared/agent-launch/catalog/tui-agent-config-types'
+
+const ANTIGRAVITY_SETTINGS_MAX_BYTES = 1024 * 1024
 
 export type AgentTrustPreset = NonNullable<TuiAgentConfig['preflightTrust']>
 
@@ -66,6 +73,35 @@ export function markCopilotFolderTrusted(workspacePath: string, home: string): v
   writeFileAtomically(configPath, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 })
 }
 
+function parseAntigravitySettingsObject(raw: string): Record<string, unknown> | null {
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? Object.fromEntries(Object.entries(parsed))
+      : null
+  } catch {
+    return null
+  }
+}
+
+function appendAntigravityTrustedWorkspace(
+  config: Record<string, unknown>,
+  absPath: string,
+  normalizedExisting: readonly (string | null)[]
+): Record<string, unknown> | null {
+  if (normalizedExisting.includes(absPath)) {
+    return null
+  }
+  const existing = Array.isArray(config.trustedWorkspaces) ? config.trustedWorkspaces : []
+  return {
+    ...config,
+    trustedWorkspaces: [
+      ...existing.filter((entry): entry is string => typeof entry === 'string'),
+      absPath
+    ]
+  }
+}
+
 /**
  * Antigravity trust is exact-path; parent entries do not cover new child workspaces.
  * `guestPath` is the path a WSL agent sees, which this host cannot canonicalize.
@@ -79,13 +115,19 @@ export function markAntigravityWorkspaceTrusted(
   const configDir = join(home, '.gemini', 'antigravity-cli')
   const configPath = join(configDir, 'settings.json')
   let config: Record<string, unknown> = {}
+  let existingMode: number | undefined
   try {
-    if (existsSync(configPath)) {
-      const raw = readFileSync(configPath, 'utf-8')
-      const parsed = JSON.parse(raw)
-      if (parsed && typeof parsed === 'object') {
-        config = parsed as Record<string, unknown>
+    const stats = statSync(configPath, { throwIfNoEntry: false })
+    if (stats) {
+      if (!stats.isFile() || stats.size > ANTIGRAVITY_SETTINGS_MAX_BYTES) {
+        return
       }
+      existingMode = stats.mode & 0o777
+      const parsed = parseAntigravitySettingsObject(readFileSync(configPath, 'utf-8'))
+      if (!parsed) {
+        return
+      }
+      config = parsed
     }
   } catch {
     // Preserve corrupt user settings; the agent can repair them after manual trust approval.
@@ -95,15 +137,108 @@ export function markAntigravityWorkspaceTrusted(
   const normalizedExisting = existing.map((entry) =>
     typeof entry === 'string' ? canonicalize(entry) : null
   )
-  if (normalizedExisting.includes(absPath)) {
+  const next = appendAntigravityTrustedWorkspace(config, absPath, normalizedExisting)
+  if (!next) {
     return
   }
-  config.trustedWorkspaces = [...existing.filter((e) => typeof e === 'string'), absPath]
   if (!existsSync(configDir)) {
     mkdirSync(configDir, { recursive: true })
   }
-  writeFileAtomically(configPath, `${JSON.stringify(config, null, 2)}\n`)
+  writeFileAtomically(configPath, `${JSON.stringify(next, null, 2)}\n`, {
+    mode: existingMode ?? 0o600
+  })
   recordOrcaCreatedAntigravityTrust(configPath, workspacePath, absPath)
+}
+
+async function readAntigravitySettingsConfigAsync(
+  configPath: string
+): Promise<{ config: Record<string, unknown>; existingMode?: number } | null> {
+  const stats = await stat(configPath).catch((error: unknown) => {
+    if (
+      error instanceof Error &&
+      'code' in error &&
+      (error.code === 'ENOENT' || error.code === 'ENOTDIR')
+    ) {
+      return null
+    }
+    throw error
+  })
+  if (!stats) {
+    return { config: {} }
+  }
+  if (!stats.isFile() || stats.size > ANTIGRAVITY_SETTINGS_MAX_BYTES) {
+    return null
+  }
+  const raw = await readFile(configPath, 'utf-8').catch(() => null)
+  if (raw === null) {
+    return null
+  }
+  const parsed = parseAntigravitySettingsObject(raw)
+  return parsed ? { config: parsed, existingMode: stats.mode & 0o777 } : null
+}
+
+async function hostAntigravitySettingsTrustsPath(
+  hostSettingsPath: string,
+  absPath: string
+): Promise<boolean> {
+  const loaded = await readAntigravitySettingsConfigAsync(hostSettingsPath).catch(() => null)
+  const existing = Array.isArray(loaded?.config.trustedWorkspaces)
+    ? loaded.config.trustedWorkspaces
+    : []
+  const normalized = await Promise.all(
+    existing.map((entry) =>
+      typeof entry === 'string' ? canonicalizeAgentTrustPathAsync(entry) : Promise.resolve(null)
+    )
+  )
+  return normalized.includes(absPath)
+}
+
+/** Async counterpart for structured chat spawns; shares settings validation and ownership recording. */
+export async function grantAntigravityWorkspaceTrust(
+  workspacePath: string,
+  home: string,
+  settingsPath = join(home, '.gemini', 'antigravity-cli', 'settings.json'),
+  isolatedHome = false
+): Promise<void> {
+  const hostSettingsPath = join(home, '.gemini', 'antigravity-cli', 'settings.json')
+  const absPath = await canonicalizeAgentTrustPathAsync(workspacePath)
+  const configPath = settingsPath
+  const configDir = dirname(configPath)
+  const loaded = await readAntigravitySettingsConfigAsync(configPath)
+  if (!loaded) {
+    return
+  }
+  const { config, existingMode } = loaded
+  const existing = Array.isArray(config.trustedWorkspaces) ? config.trustedWorkspaces : []
+  const normalizedExisting = await Promise.all(
+    existing.map((entry) =>
+      typeof entry === 'string' ? canonicalizeAgentTrustPathAsync(entry) : Promise.resolve(null)
+    )
+  )
+  const next = appendAntigravityTrustedWorkspace(config, absPath, normalizedExisting)
+  if (!next) {
+    if (isolatedHome) {
+      const existingIndex = normalizedExisting.indexOf(absPath)
+      const existingEntry = existingIndex !== -1 ? existing[existingIndex] : undefined
+      if (
+        typeof existingEntry === 'string' &&
+        !(await hostAntigravitySettingsTrustsPath(hostSettingsPath, absPath))
+      ) {
+        recordOrcaCreatedAntigravityTrust(configPath, workspacePath, existingEntry)
+      }
+    }
+    return
+  }
+  await mkdir(configDir, { recursive: true })
+  await writeFileDurable(
+    durableWriteTempPath(configPath),
+    configPath,
+    `${JSON.stringify(next, null, 2)}\n`,
+    existingMode ?? 0o600
+  )
+  if (!isolatedHome || !(await hostAntigravitySettingsTrustsPath(hostSettingsPath, absPath))) {
+    recordOrcaCreatedAntigravityTrust(configPath, workspacePath, absPath)
+  }
 }
 
 /** Kimi Code 2.3.1 keeps one exact-folder record per cwd (workspaceTrust/trustRecord.ts). */

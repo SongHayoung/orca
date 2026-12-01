@@ -43,4 +43,26 @@ describe('kept ACP launch permission', () => {
     const asked = await keptAcpLaunchPermission(spec, noted('ask'), chat, ask, read)
     expect(asked).toMatchObject({ permission: 'ask', launchArgsGrantFullAccess: false })
   })
+
+  it('downgrades own permission to ask when a kept process lacks newly configured launch fullAccess', async () => {
+    const ownSpec = {
+      permissionModeConfig: {
+        values: { ask: 'default', 'full-access': 'default' },
+        fullAccessAtLaunch: true as const
+      },
+      args: ({ fullAccess }: { fullAccess: boolean }) =>
+        fullAccess ? ['acp', '--dangerously-skip-permissions'] : ['acp']
+    }
+    const noted = (launchNote: string) => ({
+      reattached: true,
+      child: { pid: 42, attachResult: { launchNote } }
+    })
+    const stalePlain = await keptAcpLaunchPermission(
+      ownSpec,
+      noted('ask tools='),
+      { fullAccess: true },
+      { permissionMode: 'own' }
+    )
+    expect(stalePlain).toMatchObject({ permission: 'ask', launchArgsGrantFullAccess: false })
+  })
 })

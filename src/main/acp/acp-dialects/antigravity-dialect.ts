@@ -21,7 +21,8 @@ import {
 import { antigravityQuotaFailure, isAntigravityQuotaNotice } from './antigravity-quota-notice'
 import {
   ANTIGRAVITY_EFFORT_LEVELS,
-  ANTIGRAVITY_LEVEL_SUFFIX
+  ANTIGRAVITY_LEVEL_SUFFIX,
+  foldAntigravityListedModel
 } from '../../../shared/agent-session/options/catalog-providers/agent-session-option-catalog-antigravity'
 
 // The server's question forms open with only a count; each field's title is the real question.
@@ -235,19 +236,42 @@ export function antigravityModelChoices(
   return [...choices].map(([id, label]) => ({ id, label }))
 }
 
-/** A level id as the family row and level a chat lists in its place; null when the listing names
- *  the id itself or the family does not offer that level and the requested effort. */
+function listedModelLabel(
+  model: Pick<Parameters<StructuredAgentListedSelection>[1][number], 'id' | 'efforts'>
+): string | undefined {
+  return 'label' in model && typeof model.label === 'string' ? model.label : undefined
+}
+
+/** A level id or display label as the family row and level a chat lists in its place; null when
+ *  the listing names it directly or the family does not offer that level and requested effort. */
 export const antigravityListedFamilySelection: StructuredAgentListedSelection = (
   options,
   listed
 ) => {
-  const [, family, level] = ANTIGRAVITY_LEVEL_SUFFIX.exec(options.model ?? '') ?? []
-  const offered = listed.find((model) => model.id === family)?.efforts.map(({ value }) => value)
-  const effort = options.effort ?? level
-  return offered?.includes(level) &&
-    offered.includes(effort) &&
-    !listed.some((model) => model.id === options.model)
-    ? { ...options, model: family, effort }
+  const raw = options.model?.trim()
+  if (!raw) {
+    return null
+  }
+  const rawLower = raw.toLowerCase()
+  const direct = listed.find(
+    (model) => model.id === raw || listedModelLabel(model)?.toLowerCase() === rawLower
+  )
+  if (direct) {
+    return direct.id === options.model ? null : { ...options, model: direct.id }
+  }
+  const normalized = listed.map((model) => ({
+    id: model.id,
+    label: listedModelLabel(model),
+    efforts: model.efforts
+  }))
+  const folded = foldAntigravityListedModel(raw, normalized)
+  if (!folded) {
+    return null
+  }
+  const effort = options.effort ?? folded.effort
+  const familyRow = normalized.find((model) => model.id === folded.model)
+  return familyRow?.efforts.some((choice) => choice.value === effort)
+    ? { ...options, model: folded.model, effort }
     : null
 }
 

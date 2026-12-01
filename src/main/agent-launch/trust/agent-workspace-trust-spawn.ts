@@ -1,12 +1,23 @@
+import { homedir } from 'node:os'
+import { resolve } from 'node:path'
 import { TUI_AGENT_CONFIG, isTuiAgent } from '../../../shared/agent-launch/catalog/tui-agent-config'
 import type { GlobalSettings } from '../../../shared/settings/global-settings-types'
 import { resolveTerminalWorkspacePath } from '../../../shared/shell/launch/terminal-startup-cwd'
+import { antigravityUserHome } from '../../antigravity/antigravity-chat-user-skills'
+import { canonicalizeAgentTrustPathAsync } from './agent-trust-path-canonicalization'
+import { grantAntigravityWorkspaceTrust } from './agent-trust-presets'
 import {
   applyAgentWorkspaceTrust,
   type AgentTrustLaunchContext,
   type AgentTrustSpawnFields
 } from './agent-workspace-trust'
+import {
+  awaitAgentTrustWriteWithinDeadline,
+  SHORT_AGENT_TRUST_WRITE_DEADLINE_MS
+} from './agent-trust-write-deadline'
+import { getAntigravityTrustLedgerPath } from './antigravity-workspace-trust-ownership'
 import { AGENT_TRUST_KEYED_BY_START_FOLDER } from './execution-host-workspace-trust'
+import { runExclusivelyForCodexTrustConfig } from '../../codex/trust/toml/codex-trust-config-mutation-queue'
 import type { Repo } from '../../../shared/repository/repo-types'
 import { parseWorkspaceKey } from '../../../shared/workspace/identity/workspace-scope'
 import { splitWorktreeId } from '../../../shared/worktree/id'
@@ -15,6 +26,7 @@ import {
   resolveAgentWorkspaceTrustOwner,
   type AgentWorkspaceTrustDecision
 } from '../../../shared/agent-launch/permissions/agent-workspace-trust-decision'
+import { isTooBroadToPreTrust } from '../../../shared/agent-launch/permissions/workspace-pretrust-scope'
 
 type AgentWorkspaceTrustSetting =
   | Partial<Pick<GlobalSettings, 'agentWorkspaceTrustEnabled'>>
@@ -116,4 +128,56 @@ export async function applyStructuredCodexWorkspaceTrust(args: {
     connectionId: null,
     codexHome: args.codexHome
   })
+}
+
+async function resolvedTrustForms(target: string, platform?: NodeJS.Platform): Promise<string[]> {
+  return [target, resolve(target), await canonicalizeAgentTrustPathAsync(target, platform)]
+}
+
+export async function applyStructuredAntigravityWorkspaceTrust(args: {
+  workspacePath: string
+  launchEnv: Record<string, string | undefined>
+  settingsPath?: string
+  isolatedHome?: boolean
+  platform?: NodeJS.Platform
+  settings: AgentWorkspaceTrustSetting
+  repoDecision: AgentWorkspaceTrustDecision | undefined
+}): Promise<void> {
+  if (!shouldPreTrustAgentWorkspace(args.settings?.agentWorkspaceTrustEnabled, args.repoDecision)) {
+    return
+  }
+  const agentHome = antigravityUserHome(args.launchEnv, args.platform)
+  const ledgerPath = getAntigravityTrustLedgerPath()
+  try {
+    await awaitAgentTrustWriteWithinDeadline(
+      runExclusivelyForCodexTrustConfig(ledgerPath, async () => {
+        const homeLists = await Promise.all(
+          [homedir(), args.launchEnv.HOME, args.launchEnv.USERPROFILE, agentHome]
+            .filter((entry): entry is string => Boolean(entry))
+            .map((entry) => resolvedTrustForms(entry, args.platform))
+        )
+        const homes = homeLists.flat()
+        const targetForms = await resolvedTrustForms(args.workspacePath, args.platform)
+        if (targetForms.some((form) => isTooBroadToPreTrust(form, homes))) {
+          return
+        }
+        await grantAntigravityWorkspaceTrust(
+          args.workspacePath,
+          agentHome,
+          args.settingsPath,
+          args.isolatedHome
+        )
+      }),
+      {
+        preset: 'antigravity',
+        workspacePath: args.workspacePath,
+        deadlineMs: SHORT_AGENT_TRUST_WRITE_DEADLINE_MS
+      }
+    )
+  } catch (error) {
+    console.warn(
+      `[agent-trust] antigravity trust for ${args.workspacePath} failed; the agent will ask`,
+      error
+    )
+  }
 }

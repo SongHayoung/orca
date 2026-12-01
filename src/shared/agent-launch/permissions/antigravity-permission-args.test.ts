@@ -5,7 +5,11 @@ import { sourceControlActionPermissionModeRoute } from '../../source-control/ai/
 import { agentPickerPermissions } from '../picker/agent-launch-picker-catalog'
 import { resolveAgentLaunchCommand } from '../startup/tui-agent-launch-command'
 import { buildAgentStartupPlan } from '../startup/tui-agent-startup'
-import { newChatPermissionModeForSettings } from './agent-chat-permission-mode'
+import { structuredLaunchSeedOptions } from '../../native-chat/input/session-options/native-chat-session-option-defaults'
+import {
+  newChatPermissionMode,
+  newChatPermissionModeForSettings
+} from './agent-chat-permission-mode'
 import { agentPermissionArgsForLaunch, optionName } from './agent-permission-args'
 import { applyAllAgentsPermission } from './tui-agent-permission-choice'
 import { liftAgentPermissionArgs } from './tui-agent-permission-lift'
@@ -88,10 +92,35 @@ describe('Antigravity Approve-for-Me permission boundary', () => {
     }
   })
 
-  it('keeps new Antigravity chats on ask when saved terminal permission is auto', () => {
+  it('delegates new Antigravity chats to own settings when saved permission is auto', () => {
     expect(
       newChatPermissionModeForSettings('antigravity', { agentPermissionDefault: 'auto' })
-    ).toBe('ask')
+    ).toBe('own')
+    expect(
+      newChatPermissionModeForSettings('antigravity', {
+        agentPermissionDefault: 'ask',
+        agentPermissionOverrides: { antigravity: 'auto' }
+      })
+    ).toBe('own')
+    expect(structuredLaunchSeedOptions({ agentPermissionDefault: 'auto' }, 'antigravity')).toEqual({
+      permissionMode: 'own'
+    })
+  })
+
+  it('preserves explicit Antigravity chat modes and keeps ask fallback on other agents without auto', () => {
+    expect(newChatPermissionModeForSettings('antigravity', { agentPermissionDefault: 'ask' })).toBe(
+      'ask'
+    )
+    expect(
+      newChatPermissionModeForSettings('antigravity', { agentPermissionDefault: 'accept-edits' })
+    ).toBe('accept-edits')
+    expect(
+      newChatPermissionModeForSettings('antigravity', { agentPermissionDefault: 'full-access' })
+    ).toBe('full-access')
+    expect(newChatPermissionModeForSettings('hermes', { agentPermissionDefault: 'auto' })).toBe(
+      'ask'
+    )
+    expect(newChatPermissionMode('antigravity', 'auto')).toBe('ask')
   })
 
   it.each([
